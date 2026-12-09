@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>XP Tracker</title>
+    <style>
+      :root {
+        --bg: #f5f7fa;
+        --card: #ffffff;
+        --accent: #9b2d30;
+        --accent-hover: #4338ca;
+        --text: #1f2937;
+        --danger: #ef4444;
+        --success: #10b981;
+      }
+
+      body {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        margin: 0;
+        padding: 1.5rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+
+      h1 {
+        margin-top: 0;
+        text-align: center;
+        color: var(--accent);
+      }
+
+      .stats {
+        background: var(--card);
+        padding: 1rem 1.5rem;
+        border-radius: 8px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        width: 100%;
+        max-width: 400px;
+        margin-bottom: 1.5rem;
+        /* Было 2 колонки, теперь 4 — по 25% каждая */
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr 1fr;
+        gap: 0.5rem;
+        text-align: center;
+      }
+
+      .stat-item strong {
+        display: block;
+        font-size: 1.2rem;
+      }
+      .stat-item span {
+        color: #6b7280;
+        font-size: 0.85rem;
+      }
+
+      .controls {
+        background: var(--card);
+        padding: 1.25rem;
+        border-radius: 8px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        width: 100%;
+        max-width: 400px;
+        display: flex;
+        gap: 0.75rem;
+      }
+
+      input[type="text"] {
+        flex: 1;
+        padding: 0.625rem;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        font-size: 0.95rem;
+      }
+
+      button {
+        padding: 0.625rem 1rem;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font-weight: 500;
+        transition: background 0.15s ease;
+      }
+
+      .btn-add {
+        background: var(--accent);
+        color: white;
+      }
+      .btn-add:hover {
+        background: var(--accent-hover);
+      }
+
+      ul.habits-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        width: 100%;
+        max-width: 400px;
+      }
+
+      li.habit-item {
+        background: var(--card);
+        padding: 0.75rem;
+        border-radius: 8px;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 0.5rem;
+      }
+
+      .habit-title {
+        font-size: 1rem;
+        word-break: break-word;
+      }
+
+      .actions button {
+        padding: 0.4rem 0.75rem;
+        font-size: 0.85rem;
+      }
+
+      .btn-done {
+        background: var(--success);
+        color: white;
+      }
+      .btn-done:hover {
+        background: #059669;
+      }
+
+      .btn-delete {
+        background: transparent;
+        color: var(--danger);
+      }
+      .btn-delete:hover {
+        background: #fee2e2;
+        color: #dc2626;
+      }
+
+      .done .habit-title {
+        text-decoration: line-through;
+        color: #9ca3af;
+      }
+
+      .error-msg {
+        background: #fef3c7;
+        color: #92400e;
+        padding: 0.75rem;
+        border-radius: 6px;
+        margin-bottom: 1rem;
+        text-align: center;
+        max-width: 400px;
+        width: 100%;
+        font-size: 0.9rem;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>XP Trackers</h1>
+
+    <div id="error-box" class="error-msg"></div>
+
+    <div class="stats">
+      <div class="stat-item">
+        <strong id="xp-display">0</strong>
+        <span>XP</span>
+      </div>
+      <div class="stat-item">
+        <strong id="level-display">1</strong>
+        <span>Level</span>
+      </div>
+      <!-- Новые ячейки статистики -->
+      <div class="stat-item">
+        <strong id="completed-count">0</strong>
+        <span>Выполнено</span>
+      </div>
+      <div class="stat-item">
+        <strong id="progress-percent">0%</strong>
+        <span>Прогресс</span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <input type="text" id="habit-input" placeholder="Новая привычка (1–80 символов)" />
+      <button class="btn-add" id="add-btn">Добавить</button>
+    </div>
+
+    <ul class="habits-list" id="habits-list"></ul>
+
+    <script>
+      // --- Данные ---
+      let xp = 0;
+      const habits = []; // массив привычек: { id, title, xp, done }
+      const XP_PER_HABIT = 10;
+
+      // --- Вспомогательные функции ---
+      function generateId() {
+        return Date.now().toString(36) + Math.random().toString(36).substr(2);
+      }
+
+      function showError(msg) {
+        const el = document.getElementById('error-box');
+        el.textContent = msg;
+        el.style.display = 'block';
+      }
+
+      function hideError() {
+        document.getElementById('error-box').style.display = 'none';
+      }
+
+      // Новая функция: статистика по привычкам
+      function getStats() {
+        let total = 0;
+        let completed = 0;
+
+        for (const h of habits) {
+          total++;
+          if (h.done) completed++;
+        }
+
+        let percent = 0;
+        if (total > 0) {
+          percent = Math.round((completed / total) * 100);
+        }
+
+        return { total, completed, percent };
+      }
+
+      // --- Сохранение и загрузка ---
+      function saveData() {
+        try {
+          localStorage.setItem('habits', JSON.stringify(habits));
+          localStorage.setItem('xp', xp.toString());
+        } catch (e) {
+          showError('Не удалось сохранить данные: изменения останутся только в памяти (обновите страницу, чтобы сбросить).');
+          console.error('localStorage error:', e);
+        }
+      }
+
+      function loadHabits() {
+        try {
+          const raw = localStorage.getItem('habits');
+          if (!raw) return [];
+
+          const parsed = JSON.parse(raw);
+
+          if (!Array.isArray(parsed)) {
+            throw new Error('habits не является массивом');
+          }
+
+          // Валидация каждого элемента
+          const validHabits = parsed.filter(item => {
+            if (typeof item !== 'object' || item === null) return false;
+            if (typeof item.id !== 'string' || item.id.length === 0) return false;
+            if (typeof item.title !== 'string') return false;
+            if (item.title.length < 1 || item.title.length > 80) return false;
+            if (typeof item.xp !== 'number' || item.xp < 0) return false;
+            if (typeof item.done !== 'boolean') return false;
+            return true;
+          });
+
+          if (validHabits.length !== parsed.length) {
+            // Сохраняем бэкап повреждённых данных
+            try {
+              localStorage.setItem('habits_backup', raw);
+            } catch (e) {
+              console.warn('Не удалось создать habits_backup');
+            }
+            showError('Часть данных о привычках повреждена. Использованы только корректные записи. Исходная строка сохранена в habits_backup.');
+          }
+
+          return validHabits;
+        } catch (e) {
+          console.error('Ошибка загрузки habits:', e);
+          showError('Данные о привычках повреждены. Начинаем с пустого списка.');
+          return [];
+        }
+      }
+
+      function loadXp() {
+        try {
+          const raw = localStorage.getItem('xp');
+          if (!raw) return 0;
+          const val = Number(raw);
+          if (Number.isNaN(val)) {
+            showError('Значение XP повреждено. Начинаем с 0.');
+            return 0;
+          }
+          return val;
+        } catch (e) {
+          console.error('Ошибка загрузки xp:', e);
+          showError('Не удалось прочитать XP. Начинаем с 0.');
+          return 0;
+        }
+      }
+
+      // Пересчёт XP по списку привычек (для восстановления при несоответствии)
+      function recalculateXpFromHabits() {
+        let total = 0;
+        habits.forEach(h => {
+          if (h.done) {
+            total += h.xp;
+          }
+        });
+        return total;
+      }
+
+      // --- Основные функции логики ---
+      function addHabit(title) {
+        const trimmed = title.trim();
+        if (trimmed.length < 1 || trimmed.length > 80) return;
+
+        const newHabit = {
+          id: generateId(),
+          title: trimmed,
+          xp: XP_PER_HABIT,
+          done: false
+        };
+        habits.push(newHabit);
+        saveData();
+        renderHabits();
+      }
+
+      function toggleHabit(id) {
+        const habit = habits.find(h => h.id === id);
+        if (!habit) return;
+
+        if (habit.done) {
+          xp -= habit.xp;
+        } else {
+          xp += habit.xp;
+        }
+        habit.done = !habit.done;
+        saveData();
+        renderHabits();
+      }
+
+      function deleteHabit(id) {
+        const index = habits.findIndex(h => h.id === id);
+        if (index === -1) return;
+
+        const habit = habits[index];
+        if (habit.done) {
+          xp -= habit.xp;
+        }
+
+        habits.splice(index, 1);
+        saveData();
+        renderHabits();
+      }
+
+      function getLevel() {
+        return 1 + Math.floor(xp / 100);
+      }
+
+      function renderHabits() {
+        hideError();
+        const listEl = document.getElementById('habits-list');
+        listEl.innerHTML = '';
+
+        habits.forEach(habit => {
+          const li = document.createElement('li');
+          li.className = `habit-item ${habit.done ? 'done' : ''}`;
+
+          const titleSpan = document.createElement('span');
+          titleSpan.className = 'habit-title';
+          titleSpan.textContent = habit.title;
+
+          const actionsDiv = document.createElement('div');
+          actionsDiv.className = 'actions';
+
+          const toggleBtn = document.createElement('button');
+          toggleBtn.className = 'btn-done';
+          toggleBtn.textContent = habit.done ? 'Сбросить' : 'Готово';
+          toggleBtn.onclick = () => toggleHabit(habit.id);
+
+          const deleteBtn = document.createElement('button');
+          deleteBtn.className = 'btn-delete';
+          deleteBtn.textContent = '✕';
+          deleteBtn.onclick = (e) => {
+            e.stopPropagation();
+            deleteHabit(habit.id);
+          };
+
+          actionsDiv.appendChild(toggleBtn);
+          actionsDiv.appendChild(deleteBtn);
+
+          li.appendChild(titleSpan);
+          li.appendChild(actionsDiv);
+          listEl.appendChild(li);
+        });
+
+        // Обновляем статистику
+        document.getElementById('xp-display').textContent = xp;
+        document.getElementById('level-display').textContent = getLevel();
+
+        // Новая статистика
+        const stats = getStats();
+        document.getElementById('completed-count').textContent = stats.completed;
+        document.getElementById('progress-percent').textContent = stats.percent + '%';
+      }
+
+      // --- Инициализация ---
+      // Сначала загружаем данные
+      const loadedHabits = loadHabits();
+      habits.push(...loadedHabits);
+
+      let loadedXp = loadXp();
+      // Если загруженный XP не совпадает с пересчитанным по списку — восстанавливаем из списка
+      const recalculatedXp = recalculateXpFromHabits();
+      if (loadedXp !== recalculatedXp) {
+        console.warn(`XP не совпал: сохранено ${loadedXp}, пересчитано ${recalculatedXp}. Восстанавливаем.`);
+        loadedXp = recalculatedXp;
+        xp = loadedXp;
+        saveData(); // сохраняем исправленный XP
+      } else {
+        xp = loadedXp;
+      }
+
+      // Обработчики событий
+      document.getElementById('add-btn').addEventListener('click', () => {
+        const input = document.getElementById('habit-input');
+        addHabit(input.value);
+        input.value = '';
+        input.focus();
+      });
+
+      document.getElementById('habit-input').addEventListener('keypress', e => {
+        if (e.key === 'Enter') {
+          const input = document.getElementById('habit-input');
+          addHabit(input.value);
+          input.value = '';
+          input.focus();
+        }
+      });
+
+      // Первоначальная отрисовка
+      renderHabits();
+    </script>
+  </body>
+</html>
